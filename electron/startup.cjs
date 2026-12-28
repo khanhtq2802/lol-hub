@@ -20,4 +20,14 @@ function setOpenAtLogin(openAtLogin) {
 	app.setLoginItemSettings({ ...ENTRY, openAtLogin, enabled: openAtLogin });
 }
 
-module.exports = { opensAtLogin, setOpenAtLogin };
+/** Follows the hub when it now runs from another folder, e.g. after its first update */
+async function moveEntry() {
+	const command = await readRegistry(RUN_KEY, ENTRY.name);
+	if (!command || command.toLowerCase().includes(process.execPath.toLowerCase())) return;
+	const approved = await readRegistry(APPROVED_KEY, ENTRY.name);
+	// turned off in Task Manager: stays off
+	const enabled = !approved || parseInt(approved.slice(0, 2), 16) % 2 === 0;
+	app.setLoginItemSettings({ ...ENTRY, openAtLogin: true, enabled });
+}
+
+module.exports = { moveEntry, opensAtLogin, setOpenAtLogin };

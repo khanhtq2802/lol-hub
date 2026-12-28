@@ -136,6 +136,7 @@ button.primary:hover:not(:disabled) {
 }
 .app {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 16px;
 	margin-bottom: 12px;
 	padding: 16px;
@@ -244,4 +245,61 @@ dialog ul {
 	padding-left: 18px;
 	color: var(--muted);
 	overflow-wrap: anywhere;
+}
+
+.panel {
+	display: grid;
+	flex-basis: 100%;
+	gap: 12px;
+	padding-top: 14px;
+	border-top: 1px solid var(--line);
+}
+.item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+}
+.item.heading {
+	margin-top: 6px;
+	font-weight: 600;
+}
+.item.heading small {
+	font-weight: 400;
+}
+.item.text {
+	color: var(--muted);
+}
+.item .label {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.item .keys {
+	display: flex;
+	gap: 8px;
+}
+.item .keys button {
+	min-width: 110px;
+}
+.item .keys button.capturing {
+	border-color: var(--accent);
+}
+.item select,
+.item input[type='number'] {
+	height: 32px;
+	max-width: 320px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg);
+	color: var(--text);
+	font: inherit;
+}
+.item input[type='number'] {
+	width: 80px;
+}
+.item-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }

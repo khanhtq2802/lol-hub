@@ -17,6 +17,7 @@ Uninstalling the hub (`Settings > Apps > Installed apps`) also closes and remove
 - **Start with Windows** is one switch, for the hub. The hub then starts in the tray, and starts the enabled apps.
 - **Enabled / Disabled** is per app. Enabling an app starts it now and every time the hub starts, disabling closes it.
 - **Updates** are looked up when the hub starts and every 6 hours. You are told about them, they are installed when you click `Update`. The hub updates itself the same way.
+- **One tray icon**: the apps have none of their own. Their status, actions and settings are in the window (`Settings`) and in the tray menu of the hub. The icon gets a red dot while a match is recorded.
 - Closing the window keeps the hub in the tray. `Quit and close the apps` in the tray menu ends everything, a running recording is saved first.
 
 Updating or disabling LOL Match Recorder during a match ends the recording there (it is saved). Better do it between matches.
@@ -54,6 +55,40 @@ Everything is in `%LOCALAPPDATA%\lol-hub`: `hub.json` (what is installed and ena
    	// ...
    }
    ```
+
+### Settings in the hub
+
+An app can show its status and settings in the hub instead of in a tray icon. Copy [hubLink.cjs](https://github.com/khanhtq2802/lol-chat-timer/blob/main/electron/hubLink.cjs) into the app:
+
+```js
+const hub = connectHub({
+	// the user changed a setting or clicked an action: apply it, then show() the new state
+	onSet: (id, value) => {},
+	// false: started without the hub, or the hub is gone for 30 seconds
+	onChange: (connected) => (connected ? removeTrayIcon() : createTrayIcon())
+});
+hub.show({
+	status: 'Waiting for a match',
+	badge: false, // true: red dot on the icon of the hub
+	since: null, // a Date.now() from which the hub counts the time next to the status
+	items: [
+		{ type: 'toggle', id: 'sound', label: 'Sound', hint: 'Optional explanation', value: true }
+	]
+});
+hub.open(); // opens these settings in the window of the hub
+```
+
+| `type` | Fields besides `label` and `hint` | `value` in `onSet` |
+| --- | --- | --- |
+| `heading`, `text` | | |
+| `action` | `id` | |
+| `toggle` | `id`, `value` | `true` or `false` |
+| `number` | `id`, `value`, `min`, `max` | number |
+| `choice` | `id`, `value`, `options: [{ value, label }]` | the `value` of the option |
+| `folder` | `id`, `value` (path) | path |
+| `keys` | `keys: [{ id, label, value: { vk, mods, label } }]` | `{ vk, mods, label }`, `vk` 0 is off |
+
+Actions, toggles and choices are also in the tray menu of the hub.
 
 Users add it with `Add another app` and `owner/my-app`. To have it in the hub from the start, add its `hub-app.json` to `catalog/catalog.json` and its icon as `catalog/<id>.svg`.
 

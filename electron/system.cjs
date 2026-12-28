@@ -88,8 +88,9 @@ async function killTree(pid) {
 	if (!(await waitForExit(pid, 5000))) throw new Error('Windows could not close the running app');
 }
 
-function spawnDetached(file, args, options = {}) {
-	const env = { ...process.env };
+/** @param {Record<string, string>} [options.env] added to the environment of the hub */
+function spawnDetached(file, args, { env: extra, ...options } = {}) {
+	const env = { ...process.env, ...extra };
 	// set by editors like VS Code, would make an Electron app run as plain Node
 	delete env.ELECTRON_RUN_AS_NODE;
 	return spawn(file, args, { detached: true, stdio: 'ignore', env, ...options });

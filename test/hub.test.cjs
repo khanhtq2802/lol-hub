@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { GitHub, pickRelease } = require('../electron/github.cjs');
+const { Links, parsePanel } = require('../electron/links.cjs');
 const { compareVersions, parseManifest, parseRepo } = require('../electron/manifest.cjs');
 
 const manifest = {
@@ -96,4 +97,52 @@ test('a download with another checksum is refused', async () => {
 		/checksum/
 	);
 	fs.rmSync(path.dirname(file), { recursive: true });
+});
+
+test('a panel keeps only valid items', () => {
+	const key = { id: 'k', label: 'K', value: { vk: 84, mods: 0, label: 'T' } };
+	const panel = parsePanel({
+		status: 'Ready',
+		badge: 'yes',
+		items: [
+			{ type: 'toggle', id: 'a', label: 'A', value: true, extra: 1 },
+			{ type: 'keys', label: 'Keys', keys: [key] },
+			{ type: 'keys', label: 'Keys', keys: [{ ...key, value: null }] },
+			{ type: 'number', id: 'n', label: 'N', value: '1', min: 0, max: 2 },
+			{ type: 'action', id: 'bad id"]', label: 'A' },
+			{ type: 'action', id: 'x' },
+			{ type: 'later', id: 'x', label: 'X' },
+			null
+		]
+	});
+	assert.equal(panel.badge, false);
+	assert.deepEqual(panel.items, [
+		{ type: 'toggle', id: 'a', label: 'A', hint: '', value: true },
+		{ type: 'keys', label: 'Keys', hint: '', keys: [key] }
+	]);
+	assert.deepEqual(parsePanel(null).items, []);
+});
+
+test('an app connects, shows its settings and gets the changes', { timeout: 20000 }, async () => {
+	const pipe = `\\\\.\\pipe\\lol-hub-test-${process.pid}`;
+	const links = new Links({ pipe, isKnown: (id) => id === 'my-app' });
+	const net = require('node:net');
+	const { once } = require('node:events');
+	const stranger = net.connect(pipe);
+	stranger.write('{"type":"hello","app":"other"}\n{"type":"panel","panel":{"status":"x"}}\n');
+	const app = net.connect(pipe);
+	app.write('not json\n{"type":"hello","app":"my-app"}\n{"type":"panel","panel":{"sta');
+	app.write('tus":"Ready"}}\n');
+	await once(links, 'change');
+	assert.equal(links.panel('my-app').status, 'Ready');
+	assert.equal(links.panel('other'), null);
+	links.set('my-app', 'a', false);
+	const [data] = await once(app, 'data');
+	assert.deepEqual(JSON.parse(String(data)), { type: 'set', id: 'a', value: false });
+	app.destroy();
+	await once(links, 'change');
+	assert.equal(links.panel('my-app'), null);
+	assert.throws(() => links.set('my-app', 'a', true), /not connected/);
+	stranger.destroy();
+	links.server.close();
 });

@@ -1,13 +1,26 @@
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, net, shell } = require('electron');
+const {
+	app,
+	BrowserWindow,
+	Menu,
+	Notification,
+	Tray,
+	dialog,
+	ipcMain,
+	net,
+	shell
+} = require('electron');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { AppManager, ForeignCopyError } = require('./appManager.cjs');
 const { GitHub } = require('./github.cjs');
+const { Links } = require('./links.cjs');
 const { compareVersions, parseRepo } = require('./manifest.cjs');
-const { opensAtLogin, setOpenAtLogin } = require('./startup.cjs');
+const { moveEntry, opensAtLogin, setOpenAtLogin } = require('./startup.cjs');
 const { Store } = require('./store.cjs');
 const { spawnDetached } = require('./system.cjs');
+const { createTrayIcons } = require('./trayIcon.cjs');
 
 const APP_NAME = 'LOL Hub';
 const HUB_REPO = 'khanhtq2802/lol-hub';
@@ -19,7 +32,8 @@ const CHECK_INTERVAL = 6 * 60 * 60 * 1000;
 const TEST_SERVER = app.isPackaged ? undefined : process.env.LOL_HUB_TEST_SERVER;
 
 // The apps take hundreds of MB, keep them out of the roaming profile
-if (!app.commandLine.hasSwitch('user-data-dir') && process.env.LOCALAPPDATA) {
+const OWN_DATA_DIR = app.commandLine.hasSwitch('user-data-dir');
+if (!OWN_DATA_DIR && process.env.LOCALAPPDATA) {
 	app.setPath('userData', path.join(process.env.LOCALAPPDATA, 'lol-hub'));
 }
 
@@ -33,6 +47,12 @@ let store;
 let github;
 /** @type {AppManager} */
 let manager;
+/** @type {Links} */
+let links;
+/** @type {ReturnType<typeof createTrayIcons>} */
+let icons;
+// the app whose settings the window has to open, count tells one request from the next
+let opened = { app: null, count: 0 };
 
 const hub = {
 	openAtLogin: false,
@@ -48,8 +68,16 @@ let phase = 'running';
 // versions the user was already told about
 const announced = new Set();
 
+/** The apps as the manager lists them, with what they show in the hub */
+function listApps() {
+	return manager
+		.list()
+		.map((item) => ({ ...item, panel: item.running ? links.panel(item.id) : null }));
+}
+
 function state() {
 	return {
+		opened,
 		hub: {
 			version: app.getVersion(),
 			packaged: app.isPackaged,
@@ -63,7 +91,7 @@ function state() {
 			progress: hub.progress,
 			error: hub.error
 		},
-		apps: manager.list().map(({ iconFile, ...item }) => {
+		apps: listApps().map(({ iconFile, ...item }) => {
 			const file = [iconFile, path.join(CATALOG_DIR, `${item.id}.svg`)].find(
 				(f) => f && fs.existsSync(f)
 			);
@@ -77,28 +105,81 @@ function refresh() {
 	updateTray();
 }
 
-let trayKey = '';
-function updateTray() {
+function formatElapsed(ms) {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	const pad = (n) => String(n).padStart(2, '0');
+	return s >= 3600
+		? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`
+		: `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+}
+
+let tooltip = '';
+function updateTooltip() {
 	if (!tray) return;
-	const apps = manager.list().filter((item) => item.installed);
-	const running = apps.filter((item) => item.running).length;
-	// rebuilding the menu closes it, so not on every step of a download
-	const key = JSON.stringify([
-		phase,
-		hub.openAtLogin,
-		apps.map((item) => [item.name, item.enabled, item.running, !!item.busy, item.update])
-	]);
-	if (key === trayKey) return;
-	trayKey = key;
-	tray.setToolTip(
-		phase === 'running' ? `${APP_NAME} - ${running} running` : `${APP_NAME} - closing the apps...`
-	);
-	tray.setContextMenu(
-		Menu.buildFromTemplate([
-			{ label: `Open ${APP_NAME}`, click: showWindow },
-			{ type: 'separator' },
-			...apps.map((item) => ({
-				label: item.name + (item.update ? ' (update available)' : ''),
+	const running = listApps().filter((item) => item.running);
+	const lines = running.map(({ name, panel }) => {
+		const elapsed = panel?.since ? ` ${formatElapsed(Date.now() - panel.since)}` : '';
+		return `${name}: ${panel?.status || 'Running'}${elapsed}`;
+	});
+	const next =
+		phase === 'running'
+			? [APP_NAME, ...(lines.length ? lines : ['No app is running'])].join('\n')
+			: `${APP_NAME} - closing the apps...`;
+	if (next === tooltip) return;
+	tooltip = next;
+	// the most Windows shows
+	tray.setToolTip(next.slice(0, 127));
+}
+
+/** What an app shows in the hub, as menu items. The rest of its settings is only in the window. */
+function panelMenu({ id, panel }) {
+	const set = (itemId, value) => {
+		try {
+			links.set(id, itemId, value);
+		} catch {
+			// it just closed
+		}
+		// Windows already changed the check mark, the answer of the app may be to leave it
+		trayKey = '';
+	};
+	return (panel?.items ?? []).flatMap((item) => {
+		if (item.type === 'action') return [{ label: item.label, click: () => set(item.id) }];
+		if (item.type === 'toggle') {
+			return [
+				{
+					label: item.label,
+					type: 'checkbox',
+					checked: item.value,
+					click: () => set(item.id, !item.value)
+				}
+			];
+		}
+		if (item.type === 'choice' && item.options.length) {
+			return [
+				{
+					label: item.label,
+					submenu: item.options.map((option) => ({
+						label: option.label,
+						type: 'radio',
+						checked: option.value === item.value,
+						click: () => set(item.id, option.value)
+					}))
+				}
+			];
+		}
+		return [];
+	});
+}
+
+function appMenu(item) {
+	const items = panelMenu(item);
+	const status = item.running ? item.panel?.status || 'Running' : 'Not running';
+	return {
+		label: item.name + (item.update ? ' (update available)' : ''),
+		submenu: [
+			{ label: status, enabled: false },
+			{
+				label: 'Enabled',
 				type: 'checkbox',
 				checked: item.enabled,
 				enabled: !item.busy && phase === 'running',
@@ -107,10 +188,44 @@ function updateTray() {
 					manager
 						.setEnabled(item.id, !item.enabled)
 						// the window explains what is wrong and offers to solve it
-						.catch(showWindow)
+						.catch(() => showWindow())
 						.finally(refresh);
 				}
-			})),
+			},
+			{ type: 'separator' },
+			...items,
+			...(items.length ? [{ type: 'separator' }] : []),
+			{ label: 'Settings...', click: () => openApp(item.id) }
+		]
+	};
+}
+
+let trayKey = '';
+function updateTray() {
+	if (!tray) return;
+	updateTooltip();
+	const apps = listApps().filter((item) => item.installed);
+	// rebuilding the menu closes it, so not on every step of a download
+	const key = JSON.stringify([
+		phase,
+		hub.openAtLogin,
+		apps.map((item) => [
+			item.name,
+			item.enabled,
+			item.running,
+			!!item.busy,
+			item.update,
+			item.panel && { ...item.panel, since: null }
+		])
+	]);
+	if (key === trayKey) return;
+	trayKey = key;
+	tray.setImage(apps.some((item) => item.panel?.badge) ? icons.badge : icons.idle);
+	tray.setContextMenu(
+		Menu.buildFromTemplate([
+			{ label: `Open ${APP_NAME}`, click: showWindow },
+			{ type: 'separator' },
+			...apps.map(appMenu),
 			...(apps.length ? [{ type: 'separator' }] : []),
 			{
 				label: 'Start with Windows',
@@ -122,6 +237,13 @@ function updateTray() {
 			{ label: 'Quit and close the apps', enabled: phase === 'running', click: () => app.quit() }
 		])
 	);
+}
+
+/** Opens the window with the settings of this app */
+function openApp(id) {
+	opened = { app: id, count: opened.count + 1 };
+	showWindow();
+	refresh();
 }
 
 function showWindow() {
@@ -272,6 +394,15 @@ const actions = {
 	start: ({ id }) => offerReplace(id, () => manager.start(id)),
 	replaceOtherCopy: ({ id }) => manager.replaceOtherCopy(id),
 	stop: ({ id }) => manager.stop(id),
+	setItem: ({ id, item, value }) => links.set(id, item, value),
+
+	async chooseFolder({ id, item, value }) {
+		const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+			defaultPath: value,
+			properties: ['openDirectory', 'createDirectory']
+		});
+		if (!canceled && filePaths[0]) links.set(id, item, filePaths[0]);
+	},
 
 	async uninstall({ id, confirmed }) {
 		const { name } = manager.entry(id).manifest;
@@ -349,7 +480,11 @@ async function main() {
 		fetch: (url, options) => net.fetch(url, options),
 		...(TEST_SERVER && { api: `${TEST_SERVER}/api`, raw: `${TEST_SERVER}/raw` })
 	});
+	// the same after a restart, so the apps that keep running find the hub again
+	const dataId = createHash('sha256').update(dataDir.toLowerCase()).digest('hex').slice(0, 16);
+	const pipe = `\\\\.\\pipe\\lol-hub-${dataId}`;
 	manager = new AppManager({
+		pipe,
 		catalog: JSON.parse(fs.readFileSync(path.join(CATALOG_DIR, 'catalog.json'), 'utf8')),
 		store,
 		github,
@@ -362,6 +497,9 @@ async function main() {
 		return;
 	}
 
+	links = new Links({ pipe, isKnown: (id) => manager.entries.has(id) });
+	links.on('change', refresh);
+	links.on('open', openApp);
 	manager.on('change', refresh);
 	ipcMain.handle('hub:state', state);
 	ipcMain.handle('hub:run', async (_event, name, payload) => {
@@ -375,10 +513,13 @@ async function main() {
 		}
 	});
 
-	tray = new Tray(ICON);
+	icons = createTrayIcons(ICON);
+	tray = new Tray(icons.idle);
+	setInterval(updateTooltip, 1000);
 	tray.on('click', showWindow);
 	if (!process.argv.includes('--hidden')) showWindow();
 
+	if (app.isPackaged && !OWN_DATA_DIR) await moveEntry();
 	// turned on the first time the hub runs, like the apps did before
 	const firstRun = app.isPackaged && !store.data.startupInitialized;
 	if (firstRun) {

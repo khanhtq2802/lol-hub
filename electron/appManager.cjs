@@ -42,13 +42,15 @@ class ForeignCopyError extends Error {}
 
 class AppManager extends EventEmitter {
 	/**
-	 * @param {{ catalog: any[], store: import('./store.cjs').Store, github: import('./github.cjs').GitHub, appsDir: string }} options
+	 * @param {{ catalog: any[], store: import('./store.cjs').Store, github: import('./github.cjs').GitHub, appsDir: string, pipe?: string }} options
+	 * pipe: where the apps connect to the hub, see links.cjs
 	 */
-	constructor({ catalog, store, github, appsDir }) {
+	constructor({ catalog, store, github, appsDir, pipe }) {
 		super();
 		this.store = store;
 		this.github = github;
 		this.appsDir = appsDir;
+		this.pipe = pipe;
 		this.abort = new AbortController();
 		/** @type {Map<string, Entry>} */
 		this.entries = new Map();
@@ -240,7 +242,10 @@ class AppManager extends EventEmitter {
 		}
 
 		// not in the folder of the app: that would keep it from being replaced by an update
-		const child = system.spawnDetached(this.exeOf(entry), args, { cwd: this.appsDir });
+		const child = system.spawnDetached(this.exeOf(entry), args, {
+			cwd: this.appsDir,
+			env: this.pipe ? { LOL_HUB_PIPE: this.pipe, LOL_HUB_APP: id } : {}
+		});
 		await new Promise((resolve, reject) => {
 			child.once('spawn', resolve);
 			child.once('error', (error) => reject(new Error(`Can't start ${name}: ${error.message}`)));
