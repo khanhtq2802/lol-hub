@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' file:"
+		/>
+		<title>LOL Hub</title>
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body>
+		<header>
+			<label class="switch-line">
+				<input type="checkbox" class="switch" id="open-at-login" />
+				<span>
+					<strong>Start with Windows</strong>
+					<small id="open-at-login-hint"></small>
+				</span>
+			</label>
+			<div class="actions">
+				<button id="update-all" class="primary" hidden>Update all</button>
+				<button id="check">Check for updates</button>
+			</div>
+		</header>
+
+		<main>
+			<ul id="apps"></ul>
+			<form id="add">
+				<label for="repo">Add another app</label>
+				<input id="repo" placeholder="GitHub repository, like owner/name" spellcheck="false" />
+				<button>Add</button>
+				<p class="error" id="add-error" role="alert"></p>
+			</form>
+		</main>
+
+		<footer>
+			<span id="hub-version"></span>
+			<span class="error" id="hub-error" role="alert"></span>
+			<button id="update-hub" class="primary" hidden></button>
+		</footer>
+
+		<dialog id="confirm">
+			<h2></h2>
+			<ul></ul>
+			<div class="actions">
+				<button value="cancel">Cancel</button>
+				<button value="ok" class="primary"></button>
+			</div>
+		</dialog>
+
+		<template id="app">
+			<li class="app">
+				<div class="icon"></div>
+				<div class="info">
+					<h2></h2>
+					<p class="description"></p>
+					<p class="status"><span class="dot"></span><span class="text"></span></p>
+					<progress max="1" hidden></progress>
+					<p class="error" role="alert"></p>
+				</div>
+				<div class="controls">
+					<label class="enable">
+						<span></span>
+						<input type="checkbox" class="switch" />
+					</label>
+					<div class="actions">
+						<button data-action="install" class="primary"></button>
+						<button data-action="start">Start</button>
+						<button data-action="uninstall">Uninstall</button>
+						<button data-action="removeApp">Remove</button>
+					</div>
+				</div>
+			</li>
+		</template>
+		<script src="app.js"></script>
+	</body>
+</html>

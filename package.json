@@ -1,0 +1,56 @@
+{
+	"name": "lol-hub",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Installs, updates and starts a set of small Windows apps from one place",
+	"author": "khanhtq1",
+	"license": "MIT",
+	"main": "electron/main.cjs",
+	"scripts": {
+		"start": "node electron/launch.cjs",
+		"test": "node --test test/*.test.cjs",
+		"icon": "node electron/launch.cjs --make-icon",
+		"dist": "electron-builder --win dir",
+		"release": "electron-builder --win nsis"
+	},
+	"devDependencies": {
+		"electron": "^39.8.10",
+		"electron-builder": "^25.1.8"
+	},
+	"build": {
+		"appId": "com.lolhub.app",
+		"productName": "LOL Hub",
+		"directories": {
+			"output": "dist"
+		},
+		"files": [
+			"package.json",
+			"electron/**/*.cjs",
+			"!electron/launch.cjs",
+			"!electron/makeIcon.cjs",
+			"ui/**/*",
+			"catalog/**/*",
+			"static/**/*"
+		],
+		"win": {
+			"icon": "static/desktop-icon.ico",
+			"signAndEditExecutable": false
+		},
+		"asar": false,
+		"nsis": {
+			"oneClick": true,
+			"perMachine": false,
+			"runAfterFinish": true,
+			"createDesktopShortcut": true,
+			"createStartMenuShortcut": true,
+			"shortcutName": "LOL Hub",
+			"installerIcon": "static/desktop-icon.ico",
+			"uninstallerIcon": "static/desktop-icon.ico",
+			"include": "build/installer.nsh",
+			"artifactName": "LOL-Hub-Setup-${version}.${ext}"
+		}
+	},
+	"allowScripts": {
+		"electron@39.8.10": true
+	}
+}
