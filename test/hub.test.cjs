@@ -20,7 +20,7 @@ const manifest = {
 test('the catalog is valid', () => {
 	for (const raw of require('../catalog/catalog.json')) {
 		const parsed = parseManifest(raw, { trusted: true });
-		assert.ok(parsed.legacy);
+		assert.equal(!!parsed.legacy, !!raw.legacy);
 		assert.ok(fs.existsSync(path.join(__dirname, '..', 'catalog', `${parsed.id}.svg`)));
 	}
 });

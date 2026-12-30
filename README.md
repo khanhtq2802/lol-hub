@@ -1,6 +1,6 @@
 # LOL Hub
 
-Desktop app (Electron, system tray) that installs, updates, removes and starts a set of small Windows apps. It comes with [LOL Chat Timer](https://github.com/khanhtq2802/lol-chat-timer) and [LOL Match Recorder](https://github.com/khanhtq2802/lol-match-recorder), others can be added.
+Desktop app (Electron, system tray) that installs, updates, removes and starts a set of small Windows apps. It comes with [LOL Chat Timer](https://github.com/khanhtq2802/lol-chat-timer), [LOL Match Recorder](https://github.com/khanhtq2802/lol-match-recorder) and [LOL Left Stick Controller](https://github.com/khanhtq2802/lol-left-stick-controller), others can be added.
 
 ## Install
 
